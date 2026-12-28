@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:smart_erp}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+    username: ${DB_USER:smart_erp_user}
+    # CRIT-02：仅 dev profile 提供本地开发兜底密码
+    password: ${DB_PASSWORD:SmartErp@2026}
+    hikari:
+      pool-name: SmartErpHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 300000
+      connection-timeout: 30000
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+
+# MED-03：默认关闭 Swagger / OpenAPI，需要时显式设置 SPRINGDOC_ENABLED=true
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+logging:
+  level:
+    com.smarterp: DEBUG
+    org.flywaydb: INFO
+
+app:
+  jwt:
+    # CRIT-02：仅 dev profile 提供本地开发兜底密钥，生产禁止使用
+    secret: ${JWT_SECRET:smart-erp-dev-jwt-secret-change-in-production-2026-must-be-at-least-32-bytes}
+  security:
+    encryption-key: ${APP_ENCRYPTION_KEY:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}

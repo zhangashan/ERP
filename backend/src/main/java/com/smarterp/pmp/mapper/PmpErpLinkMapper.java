@@ -1,0 +1,9 @@
+package com.smarterp.pmp.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.smarterp.pmp.entity.PmpErpLink;
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface PmpErpLinkMapper extends BaseMapper<PmpErpLink> {
+}

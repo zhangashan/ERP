@@ -1,0 +1,18 @@
+# Secrets & local runtime
+.env
+.env.local
+.env.*.local
+mysql-data/
+logs/
+runtime/
+
+# Backend build
+backend/target/
+*.jar
+*.log
+
+# Frontend build & deps
+frontend/node_modules/
+frontend/dist/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,90 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+
+spring:
+  application:
+    name: smart-erp-backend
+  profiles:
+    # CRIT-02：默认 prod，未显式指定 profile 时生产安全校验生效；本地开发请显式设置 SPRING_PROFILES_ACTIVE=dev
+    default: prod
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: always
+    deserialization:
+      accept-empty-string-as-null-object: true
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 10MB
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 0
+    locations: classpath:db/migration
+    encoding: UTF-8
+    validate-on-migrate: true
+  datasource:
+    # CRIT-02：数据库连接信息由环境变量注入，生产环境 DB_PASSWORD 无默认值
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:smart_erp}?useUnicode=true&characterEncoding=utf8&useSSL=true&serverTimezone=Asia/Shanghai
+    username: ${DB_USER:smart_erp_user}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: SmartErpHikariPool
+      minimum-idle: 5
+      maximum-pool-size: 20
+      idle-timeout: 300000
+      connection-timeout: 30000
+      transaction-isolation: TRANSACTION_READ_COMMITTED
+
+mybatis-plus:
+  mapper-locations: classpath*:/mapper/**/*.xml
+  type-aliases-package: com.smarterp.entity
+  configuration:
+    map-underscore-to-camel-case: true
+    cache-enabled: false
+    local-cache-scope: statement
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+# MED-03：非 dev 环境默认关闭 Swagger / OpenAPI
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:false}
+  swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:false}
+
+# LOW-04：非 dev 环境默认 INFO 日志，不输出 SQL 调试日志
+logging:
+  level:
+    root: INFO
+    com.smarterp: INFO
+    org.flywaydb: INFO
+
+app:
+  jwt:
+    # CRIT-02：生产必须通过环境变量 JWT_SECRET 注入（≥32 字节）；本地开发兜底值仅在 application-dev.yml 提供
+    secret: ${JWT_SECRET:}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  security:
+    # 32-byte hex key (64 hex chars) for AES-256-GCM encryption of AI API Key & TOTP secrets
+    # CRIT-02：生产必须通过环境变量 APP_ENCRYPTION_KEY 注入（64 位十六进制）
+    encryption-key: ${APP_ENCRYPTION_KEY:}
+    totp-issuer: ${TOTP_ISSUER:SmartERP}
+    # LOW-01：受信任反向代理白名单，仅这些来源的 X-Forwarded-For 会被采信
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.1,::1,0:0:0:0:0:0:0:1}
+  ai:
+    fallback-api-key: ${LLM_API_KEY:}
+    # HIGH-01：是否允许 AI Base URL 指向内网/回环地址（如本机 Ollama），默认禁止
+    allow-private-url: ${APP_AI_ALLOW_PRIVATE_URL:false}
+    # HIGH-01：允许访问的内网主机白名单（逗号分隔主机名或 IP），仅精准放行列出的主机
+    allowed-private-hosts: ${APP_AI_ALLOWED_PRIVATE_HOSTS:}
+  upload:
+    dir: ${UPLOAD_DIR:./uploads}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}

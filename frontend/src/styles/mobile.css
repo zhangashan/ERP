@@ -1,0 +1,59 @@
+/* 移动端触控规范（< 768px） */
+@media (max-width: 767.98px) {
+  html, body { overflow-x: hidden; -webkit-tap-highlight-color: transparent; }
+
+  button,
+  [role='button'],
+  [role='menuitem'],
+  [role='tab'],
+  a.erp-tap,
+  .erp-tap,
+  .el-button,
+  .el-pagination button,
+  .el-pager li,
+  .el-select-dropdown__item,
+  .el-dropdown-menu__item,
+  .el-tabs__item,
+  .el-checkbox,
+  .el-radio,
+  .el-switch,
+  .el-dialog__headerbtn,
+  .el-drawer__close-btn,
+  .el-message-box__headerbtn,
+  .el-input-number__decrease,
+  .el-input-number__increase {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .el-button { height: auto; }
+  .el-select-dropdown__item, .el-dropdown-menu__item { display: flex; align-items: center; height: auto; }
+  .el-pager li { line-height: 44px; }
+  .el-tabs__item { justify-content: center; }
+  .el-switch { justify-content: center; }
+  .el-dialog__headerbtn, .el-message-box__headerbtn { width: 44px; height: 44px; }
+  .el-input-number { width: 100%; }
+  .el-input-number__decrease, .el-input-number__increase { width: 44px; }
+  .el-input-number .el-input__wrapper { padding-left: 48px; padding-right: 48px; }
+
+  input, textarea, select,
+  .el-input__inner, .el-textarea__inner,
+  .el-select__wrapper, .el-select__input, .el-select__placeholder, .el-select__selected-item,
+  .el-range-input, .el-input-number .el-input__inner {
+    font-size: 16px !important;
+  }
+
+  .erp-input, .el-input__wrapper, .el-select__wrapper { min-height: 44px; }
+  .el-form-item__label { justify-content: flex-start; }
+
+  /* 桌面端 hover 才出现的行操作，在移动端常驻显示 */
+  .hover-reveal { opacity: 1 !important; visibility: visible !important; }
+
+  .el-message-box { width: calc(100vw - 32px) !important; max-width: 420px; }
+  .el-message { max-width: calc(100vw - 24px); }
+}
+
+/* 触屏设备禁用 hover 位移类反馈 */
+@media (hover: none) {
+  .erp-hover-lift:hover { transform: none; }
+}

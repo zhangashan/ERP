@@ -13,7 +13,7 @@ import java.util.Set;
 /**
  * /uploads/** 加固（MED-03）：上传目录仅存放图片（PNG/JPG/GIF/WEBP/ICO），
  * 非图片扩展名一律 404；响应强制 nosniff、CSP sandbox（禁止脚本执行）、内联展示但禁止作为文档执行。
- * 由于前端以 <img src> 方式加载（无法携带 Authorization 头），保持匿名可读，但仅限图片类型。
+ * 配合 SecurityConfig：仅 /uploads/site/**（站点 Logo/Favicon）匿名只读，其余 /uploads/**（如商品图）须登录鉴权后由前端带 Bearer Token 拉取 Blob 展示。
  */
 public class UploadsGuardFilter extends OncePerRequestFilter {
     private static final Set<String> IMAGE_EXT = Set.of("png", "jpg", "jpeg", "gif", "webp", "ico");

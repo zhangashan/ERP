@@ -164,3 +164,6 @@
   - 前端升级 `echarts@6.1.0`、`dompurify@3.5.2`、`vite@6.4.6` 并锁定 `minimatch@11.0.28`，`npm audit` 清零至 **0 vulnerabilities**，`npm run build` 0 报错。
   - **唯一登记待后续迭代项（`MED-03`）**：`/uploads/site/**` 已分离匿名只读保障站点 Logo/Favicon 正常展示；`/uploads/product/**` 收紧为需登录鉴权，前端 `ProductManagement.vue` 现有 `<img :src>` 直链需在下一迭代改为带 Bearer Token 的 Blob 加载或短期签名 URL。
 - **交接文档落盘**：根目录 `README.md`、`项目交接文档.md`、`功能说明文档.md` 与 `backend/BACKEND_HANDOVER.md`、`frontend/FRONTEND_HANDOVER.md` 全部完成并归档入库。
+
+- **四轮终审达成 20/20 FULL PASS（2026-12-29 00:55 UTC+8）**：前端新增 `AuthImage.vue` 将 `ProductManagement.vue` 全部 4 处商品图改为带 Bearer Token 的 Blob 鉴权加载，`UploadsGuardFilter.java` 注释已同步修正，安全审计 20 项最终达成 **20 PASS / 0 PARTIAL / 0 FAIL** 并全部推送至 GitHub `main` 分支。
+

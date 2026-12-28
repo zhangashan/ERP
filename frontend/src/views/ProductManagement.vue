@@ -36,6 +36,7 @@ import {
   type ProductImportResult,
   type ProductItem
 } from '@/api/product'
+import AuthImage from '@/components/common/AuthImage.vue'
 import {
   MobileBottomActionBar,
   MobileFilterBar,
@@ -791,7 +792,7 @@ onMounted(() => {
                     :aria-label="row.imageUrl ? '预览产品图' : '默认图标'"
                     @click="openPreview(row.imageUrl)"
                   >
-                    <img v-if="row.imageUrl" :src="row.imageUrl" :alt="row.name" />
+                    <AuthImage v-if="row.imageUrl" :src="row.imageUrl" :alt="row.name" />
                     <Package v-else :size="20" />
                   </button>
                   <div class="prod-meta">
@@ -887,7 +888,7 @@ onMounted(() => {
                 :disabled="!row.imageUrl"
                 @click="openPreview(row.imageUrl)"
               >
-                <img v-if="row.imageUrl" :src="row.imageUrl" :alt="row.name" />
+                <AuthImage v-if="row.imageUrl" :src="row.imageUrl" :alt="row.name" />
                 <Package v-else :size="20" />
               </button>
               <div class="prod-meta">
@@ -1033,7 +1034,7 @@ onMounted(() => {
               :disabled="!form.imageUrl"
               @click="openPreview(form.imageUrl)"
             >
-              <img v-if="form.imageUrl" :src="form.imageUrl" alt="产品图" />
+              <AuthImage v-if="form.imageUrl" :src="form.imageUrl" alt="产品图" />
               <ImageIcon v-else :size="24" />
             </button>
             <div class="upload-controls">
@@ -1318,7 +1319,7 @@ onMounted(() => {
     <!-- Image Preview Dialog -->
     <ResponsiveDialog v-model="previewOpen" title="产品图片预览" width="520px">
       <div class="img-preview-box">
-        <img :src="previewUrl" alt="产品大图" />
+        <AuthImage :src="previewUrl" alt="产品大图" />
       </div>
       <template #footer="{ close }">
         <button type="button" class="erp-btn" @click="close">关闭</button>

@@ -664,3 +664,48 @@
 2. **`CRIT-02` 运维项**：种子账号首次登录强制改密，或将演示种子限定在 dev 环境。
 3. **`HIGH-05` 演进项**：干系人与用户改为用户 ID 关联，或为 `display_name` 增加唯一约束。
 4. **长期演进项**：AI 出站请求固定 DNS 解析结果以防 DNS rebinding；登录锁定状态持久化；Spring Boot 升级到仍受支持版本；评估替换已停更的 EasyExcel；Token 存储由 `sessionStorage` 迁移到 `HttpOnly` Cookie。
+
+## 十三、四轮终审复测：`MED-03` 收口核查与最终放行结论（2026-12-29）
+
+- **复测时间**：2026-12-29 00:52–01:00（Asia/Shanghai，UTC+8）
+- **复测对象**：`MED-03` 收口改动后的只读快照：`frontend/src/components/common/AuthImage.vue`（新增，00:50:27）、`frontend/src/views/ProductManagement.vue`（00:50:20）、`frontend/src/views/system/SystemSettings.vue`、`frontend/src/components/layout/BrandLogo.vue`、`frontend/src/stores/site.ts`、`frontend/src/stores/auth.ts`、`frontend/src/utils/storage.ts`、`frontend/src/api/system.ts`、`backend/.../config/UploadsGuardFilter.java`（00:51:32）、`config/SecurityConfig.java`、`service/FileService.java`，以及 `frontend/src` 全量图片引用扫描结果 `frontend_uploads_scan.txt`
+- **复测方式**：静态源码与调用链复核；因按要求不启动服务，未做浏览器实时加载验证
+- **复测约束**：未修改任何源码、脚本或数据库；未启动 `5173`/`18080`（两次核查两端口监听数均为 0）；未发起任何请求；本机 `$env:TEMP\erp_retest4_*` 临时文件已在拉取后清理
+- **基线**：追加前两份报告均为 90,934 字节，SHA-256 `7ce81f15a3b38f4fdd0c3c97bfa5b4e40f0cecd6525304ebe55a61248859640d`，内容一致
+
+### 13.1 `MED-03` 逐项核查
+
+| 核查点 | 结论 | 代码坐标 | 说明 |
+|---|---|---|---|
+| 私有上传图片带 Token 拉取 | **通过** | `AuthImage.vue:32-51, 82-107` | 相对路径 `/uploads/`（非 `/uploads/site/`）及同源绝对 URL 下的同类路径判定为私有，通过 `fetch` 携带 `Authorization: Bearer <token>` 拉取，校验响应成功且 Blob 类型为图片（或 `application/octet-stream`/空类型）后用 `URL.createObjectURL` 渲染；`<img>` 实际 `src` 为 `blob:` URL，不再直连 `/uploads/product/...`。`uploads/` 无前导斜杠的写法会先补 `/`。 |
+| 外链 Token 保护 | **通过** | `AuthImage.vue:37-57, 92-95` | `/uploads/site/`、第三方外链、`data:`、`blob:` 直接作为 `<img src>` 输出，不经过 `fetch`，不携带 Token。绝对 URL 只有在 `url.origin === window.location.origin` 且路径属于私有 `/uploads/` 时才带 Token，因此 **Token 不会被发送到第三方外链**。协议相对地址 `//host/...` 不满足私有判定，按直出处理，同样不带 Token。 |
+| 竞态与内存释放 | **通过** | `AuthImage.vue:27-28, 64-76, 83-115, 117-131, 137-141` | `src` 或 `auth.token` 变化时先递增 `requestSeq`、`abort()` 旧请求并 `revokeObjectURL`；`loadPrivate` 在 `await` 之后按 `seq !== requestSeq` 丢弃过期结果，过期分支不会创建新的 object URL；组件卸载（`onBeforeUnmount`）时同样中止请求并释放 object URL；`AbortError` 不会被当作加载失败。 |
+| Token 来源 | **通过** | `AuthImage.vue:4-5, 78-80`、`stores/auth.ts:11`、`utils/storage.ts:20-21, 56-57` | 优先取 `auth.token`（Pinia），为空时回退 `readStorage(STORAGE_KEYS.token)`；该键属于 `SESSION_TOKEN_KEYS`，从 `sessionStorage` 读取，与 `MED-06` 的 Token 存储策略一致。 |
+| 商品图片 4 处替换 | **通过** | `ProductManagement.vue:39, 795, 891, 1037, 1322` | 列表缩略图（795）、卡片视图（891）、编辑表单上传预览（1037）、大图预览弹窗（1322）均已改为 `<AuthImage>`。大图预览是自定义 `ResponsiveDialog`，`openPreview` 只把原始 `imageUrl` 传给 `previewUrl`，由 `AuthImage` 自行鉴权拉取，**未使用 `el-image` 或 `preview-src-list`**，不存在预览大图绕过鉴权直连的情况。全文件已无商品图 `<img>` 直连。 |
+| 其他页面私有图片直连 | **通过** | `frontend_uploads_scan.txt` | 全量扫描 `<img`、`el-image`、`/uploads/`、`imageUrl`、`avatar`、`logoUrl`、`faviconUrl`、`background-image`：其余 `<img>` 仅为 `SecuritySettingsDialog.vue:202` 的 TOTP 二维码（本地生成的 data URL）、`BrandLogo.vue:11` 与 `SystemSettings.vue:369, 406, 493` 的站点 Logo/Favicon；用户头像为文字首字母，无图片直连；`print.ts` 无图片引用。未发现其他页面直连非 `site` 的 `/uploads/` 私有图片。 |
+| 站点 Logo/Favicon 公开加载 | **通过** | `api/system.ts:206`、`SystemSettings.vue:236`、`FileService.java:25, 32-35`、`SecurityConfig.java:57-60`、`site.ts:48` | 站点图片上传传 `bizType=site`，后端白名单校验后写入 `uploads/site/` 并返回 `/uploads/site/...`；`GET`/`HEAD /uploads/site/**` 匿名放行，因此登录页、侧边栏 Logo 与 favicon `link` 可正常匿名加载。 |
+| 后端注释 | **通过** | `UploadsGuardFilter.java:16` | 已更新为“仅 `/uploads/site/**`（站点 Logo/Favicon）匿名只读，其余 `/uploads/**`（如商品图）须登录鉴权后由前端带 Bearer Token 拉取 Blob 展示”，与 `SecurityConfig` 规则及前端实现一致。过滤器仍保留图片扩展名白名单、`nosniff`、`CSP sandbox`、`Cross-Origin-Resource-Policy: same-site`。 |
+
+**`MED-03` 结论：PASS。**
+
+非阻断的细节说明（不影响结论）：
+1. 商品图片按“已登录即可读取”控制，与后端 `/uploads/**` 仅要求登录的策略一致；若后续需要按仓库或数据范围限制商品图可见性，需另行设计。
+2. `AuthImage` 使用 `fetch` 默认的重定向跟随策略；若后端对上传路径返回跨域重定向，现代浏览器会在跨域重定向时移除 `Authorization` 头，当前静态资源映射不存在此类重定向。
+3. 第三轮提到的 `siteUploadsArePublicButOtherUploadsRequireLogin` 仍是源码文本断言，且未覆盖前端 `AuthImage` 行为；建议后续补充 MockMvc 集成测试与前端组件测试。
+4. `frontend/dist` 最新产物时间为 00:51:12（UTC+8），晚于 `AuthImage.vue` 与 `ProductManagement.vue` 的修改时间，且产物中包含 `uploads/site/` 判定逻辑，说明收口后已重新构建。
+
+### 13.2 全量 20 项最终统计
+
+| 结论 | 数量 | 编号 |
+|---|---:|---|
+| **已修复通过（PASS）** | **20** | `CRIT-01`、`CRIT-02`、`HIGH-01`、`HIGH-02`、`HIGH-03`、`HIGH-04`、`HIGH-05`、`HIGH-06`、`MED-01`、`MED-02`、`MED-03`、`MED-04`、`MED-05`、`MED-06`、`MED-07`、`MED-08`、`LOW-01`、`LOW-02`、`LOW-03`、`LOW-04` |
+| **部分修复（PARTIAL）** | **0** | — |
+| **未修复（FAIL）** | **0** | — |
+
+### 13.3 最终放行结论
+
+**结论：20/20 PASS，放行合拢并推送 `https://github.com/zhangashan/ERP.git`。** 三轮遗留的商品图片显示回归已通过 `AuthImage` 鉴权 Blob 加载解决，`MED-03` 转为 PASS。
+
+沿用三轮的上线与推仓注意事项（非代码阻断项）：
+1. 生产环境全新部署后，立即修改 `V2` 种子账号 `admin`/`zq`/`sales01` 的默认口令，或改用独立的生产初始化库。
+2. 推送前确认 `.env`、`runtime/`、`mysql-data/` 仍被 `.gitignore` 排除（本轮 `git check-ignore` 已确认三者均被忽略，`git ls-files` 未列出这些路径）；当前 `.gitignore` 未包含 `uploads/`，如上传目录中存在业务图片且不希望入库，建议补充 `uploads/` 忽略规则后再提交。

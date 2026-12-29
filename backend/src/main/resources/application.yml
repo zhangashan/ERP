@@ -17,8 +17,8 @@ spring:
       accept-empty-string-as-null-object: true
   servlet:
     multipart:
-      max-file-size: 5MB
-      max-request-size: 10MB
+      max-file-size: 10MB
+      max-request-size: 12MB
   flyway:
     enabled: true
     baseline-on-migrate: true

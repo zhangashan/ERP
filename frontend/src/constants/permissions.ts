@@ -99,7 +99,38 @@ export const PERMISSIONS = {
   PMP_LESSON_LIST: 'pmp:lesson:list',
   PMP_LESSON_ADD: 'pmp:lesson:add',
   PMP_LESSON_EDIT: 'pmp:lesson:edit',
-  PMP_LESSON_REMOVE: 'pmp:lesson:remove'
+  PMP_LESSON_REMOVE: 'pmp:lesson:remove',
+
+  // AI Settings (3)
+  AI_SETTING_VIEW: 'ai:setting:view',
+  AI_SETTING_EDIT: 'ai:setting:edit',
+  AI_SETTING_TEST: 'ai:setting:test',
+
+  // V10 物流与报关 (6)
+  LOGISTICS_SHIPMENT_VIEW: 'logistics:shipment:view',
+  LOGISTICS_SHIPMENT_EDIT: 'logistics:shipment:edit',
+  LOGISTICS_SHIPMENT_DELETE: 'logistics:shipment:delete',
+  LOGISTICS_CUSTOMS_VIEW: 'logistics:customs:view',
+  LOGISTICS_CUSTOMS_EDIT: 'logistics:customs:edit',
+  LOGISTICS_CUSTOMS_DELETE: 'logistics:customs:delete',
+
+  // V11 ERP 与 PMP 功能增强 (15)
+  ENHANCEMENT_QUOTE_LIST: 'enhancement:quote:list',
+  ENHANCEMENT_QUOTE_EDIT: 'enhancement:quote:edit',
+  ENHANCEMENT_QUOTE_CONVERT: 'enhancement:quote:convert',
+  ENHANCEMENT_PR_LIST: 'enhancement:pr:list',
+  ENHANCEMENT_PR_EDIT: 'enhancement:pr:edit',
+  ENHANCEMENT_PR_CONVERT: 'enhancement:pr:convert',
+  ENHANCEMENT_APPROVAL_LIST: 'enhancement:approval:list',
+  ENHANCEMENT_APPROVAL_SUBMIT: 'enhancement:approval:submit',
+  ENHANCEMENT_APPROVAL_REVIEW: 'enhancement:approval:review',
+  ENHANCEMENT_INVOICE_LIST: 'enhancement:invoice:list',
+  ENHANCEMENT_INVOICE_EDIT: 'enhancement:invoice:edit',
+  PMP_TEMPLATE_LIST: 'pmp:template:list',
+  PMP_TEMPLATE_MANAGE: 'pmp:template:manage',
+  PMP_TEMPLATE_APPLY: 'pmp:template:apply',
+  PMP_SPRINT_LIST: 'pmp:sprint:list',
+  PMP_SPRINT_MANAGE: 'pmp:sprint:manage'
 } as const
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
@@ -107,3 +138,4 @@ export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
 export const ALL_PERMISSIONS: PermissionCode[] = Object.values(PERMISSIONS)
 
 export const SUPER_ADMIN_ROLE = 'admin'
+

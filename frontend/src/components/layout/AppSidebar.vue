@@ -5,7 +5,7 @@ import { ChevronRight, GripVertical, PanelLeftClose, PanelLeftOpen, RotateCcw } 
 import { SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, useSidebarStore } from '@/stores/sidebar'
 import { useSiteStore } from '@/stores/site'
 import { useBreakpoint } from '@/composables/useBreakpoint'
-import type { NavItem } from '@/router/menu'
+import { containsPath, type NavItem } from '@/router/menu'
 import MenuIcon from './MenuIcon.vue'
 import BrandLogo from './BrandLogo.vue'
 import UserMenu from './UserMenu.vue'
@@ -20,6 +20,7 @@ const aside = ref<HTMLElement>()
 const scroller = ref<HTMLElement>()
 const list = ref<HTMLElement>()
 const expanded = ref<string | null>(null)
+const expandedSub = ref<string | null>(null)
 const announce = ref('')
 
 /* ---------- 拖拽排序状态 ---------- */
@@ -27,8 +28,22 @@ const dragOrder = ref<NavItem[] | null>(null)
 const items = computed(() => dragOrder.value ?? sidebar.items)
 
 const isActive = (item: NavItem) => !!item.path && route.path === item.path
-const hasActiveChild = (item: NavItem) => item.children.some(isActive)
-const parentOf = (path: string) => sidebar.items.find((i) => i.children.some((c) => c.path === path))
+const hasActiveDescendant = (item: NavItem) => item.children.some((c) => containsPath(c, route.path))
+const groupOf = (path: string) => sidebar.items.find((g) => containsPath(g, path))
+const subGroupOf = (group: NavItem | undefined, path: string) =>
+  group?.children.find((c) => c.children.length > 0 && containsPath(c, path))
+
+function syncExpandedForPath(path: string) {
+  if (sidebar.collapsed) return
+  const g = groupOf(path)
+  if (g) {
+    expanded.value = g.key
+    const sub = subGroupOf(g, path)
+    expandedSub.value = sub ? sub.key : null
+  } else if (!expanded.value && sidebar.items.length) {
+    expanded.value = sidebar.items[0].key
+  }
+}
 
 /* ---------- (1) 滑动式选中指示器 ---------- */
 const indicator = ref({ top: 0, height: 0, visible: false, ready: false })
@@ -72,15 +87,31 @@ function trackIndicator(ms = 420) {
 
 function isTopTarget(item: NavItem) {
   if (isActive(item)) return true
-  return hasActiveChild(item) && (sidebar.collapsed || expanded.value !== item.key)
+  return hasActiveDescendant(item) && (sidebar.collapsed || expanded.value !== item.key)
 }
-function isChildTarget(parent: NavItem, child: NavItem) {
-  return !sidebar.collapsed && expanded.value === parent.key && isActive(child)
+
+function isLevel2Target(group: NavItem, child: NavItem) {
+  if (sidebar.collapsed || expanded.value !== group.key) return false
+  if (isActive(child)) return true
+  return child.children.length > 0 && hasActiveDescendant(child) && expandedSub.value !== child.key
+}
+
+function isLevel3Target(group: NavItem, sub: NavItem, leaf: NavItem) {
+  return !sidebar.collapsed && expanded.value === group.key && expandedSub.value === sub.key && isActive(leaf)
 }
 
 /* ---------- (3) 手风琴 ---------- */
 function toggleGroup(item: NavItem) {
-  expanded.value = expanded.value === item.key ? null : item.key
+  const opening = expanded.value !== item.key
+  expanded.value = opening ? item.key : null
+  if (opening) {
+    const activeSub = subGroupOf(item, route.path)
+    expandedSub.value = activeSub ? activeSub.key : null
+  }
+}
+
+function toggleSubGroup(sub: NavItem) {
+  expandedSub.value = expandedSub.value === sub.key ? null : sub.key
 }
 
 function navigate(item: NavItem) {
@@ -99,7 +130,12 @@ function onTopClick(item: NavItem, e: MouseEvent) {
   } else navigate(item)
 }
 
-/* ---------- (4) Flyout ---------- */
+function onLevel2Click(child: NavItem) {
+  if (child.children.length) toggleSubGroup(child)
+  else navigate(child)
+}
+
+/* ---------- (4) Flyout（支持二级页面 + 三级子分组浮层） ---------- */
 const flyout = ref<{ item: NavItem; top: number; left: number } | null>(null)
 const flyoutEl = ref<HTMLElement>()
 let flyoutAnchor: HTMLElement | null = null
@@ -110,12 +146,16 @@ function clearFlyoutTimer() {
   flyoutTimer = undefined
 }
 
+function countFlyoutRows(item: NavItem): number {
+  return item.children.reduce((acc, c) => acc + (c.children.length ? c.children.length + 1 : 1), 0)
+}
+
 async function openFlyout(item: NavItem, anchor: HTMLElement, focusFirst = false) {
   clearFlyoutTimer()
   flyoutAnchor = anchor
   const r = anchor.getBoundingClientRect()
   const asideRight = aside.value?.getBoundingClientRect().right ?? r.right
-  const estimated = 44 + Math.max(1, item.children.length) * 38
+  const estimated = Math.min(window.innerHeight - 24, 48 + Math.max(1, countFlyoutRows(item)) * 36)
   const top = Math.max(8, Math.min(r.top - 4, window.innerHeight - estimated - 8))
   flyout.value = { item, top, left: asideRight + 8 }
   await nextTick()
@@ -196,7 +236,7 @@ function onResizeKey(e: KeyboardEvent) {
   else if (e.key === 'Home') { e.preventDefault(); sidebar.setWidth(SIDEBAR_DEFAULT, true) }
 }
 
-/* ---------- (6) 拖拽排序 ---------- */
+/* ---------- (6) 拖拽排序（顶层三大类） ---------- */
 const drag = ref<{ key: string; offset: number } | null>(null)
 let suppressClick = false
 const DRAG_THRESHOLD = 6
@@ -229,7 +269,6 @@ function startDrag(item: NavItem, e: PointerEvent) {
     const center = desiredTop + height / 2
     const from = order.findIndex((i) => i.key === item.key)
     let to = from
-    // 依据其余项的布局位置（不含 transform）计算落点
     for (let i = 0; i < order.length; i++) {
       if (i === from) continue
       const other = nodeOf(order[i].key)
@@ -305,24 +344,30 @@ function onNavKey(item: NavItem, e: KeyboardEvent, isTop: boolean) {
     case 'Home': e.preventDefault(); els[0]?.focus(); break
     case 'End': e.preventDefault(); els[els.length - 1]?.focus(); break
     case 'ArrowRight':
-      if (isTop && item.children.length) {
+      if (item.children.length) {
         e.preventDefault()
-        if (sidebar.collapsed) openFlyout(item, e.currentTarget as HTMLElement, true)
-        else {
+        if (isTop && sidebar.collapsed) openFlyout(item, e.currentTarget as HTMLElement, true)
+        else if (isTop) {
           expanded.value = item.key
-          nextTick(() => nodeOf(item.key)?.querySelector<HTMLElement>('.sb-child')?.focus())
+          nextTick(() => nodeOf(item.key)?.querySelector<HTMLElement>('.sb-child, .sb-sub-item')?.focus())
+        } else {
+          expandedSub.value = item.key
         }
       }
       break
     case 'ArrowLeft':
       e.preventDefault()
       if (!isTop) {
-        const parent = parentOf(item.path ?? '')
-        if (parent) { expanded.value = null; nodeOf(parent.key)?.querySelector<HTMLElement>('[data-nav-item]')?.focus() }
+        if (expandedSub.value === item.key) expandedSub.value = null
+        else {
+          const parent = groupOf(item.path ?? '')
+          if (parent) { expanded.value = null; nodeOf(parent.key)?.querySelector<HTMLElement>('[data-nav-item]')?.focus() }
+        }
       } else if (expanded.value === item.key) expanded.value = null
       break
     case 'Escape':
       if (flyout.value) closeFlyout(true)
+      else if (expandedSub.value) expandedSub.value = null
       else if (expanded.value) expanded.value = null
       break
   }
@@ -332,41 +377,39 @@ function onNavKey(item: NavItem, e: KeyboardEvent, isTop: boolean) {
 watch(
   () => route.path,
   (path) => {
-    const parent = parentOf(path)
-    if (parent && !sidebar.collapsed) expanded.value = parent.key
-    closeFlyout()
-    nextTick(() => trackIndicator())
+    syncExpandedForPath(path)
+    nextTick(() => trackIndicator(360))
   },
   { immediate: true }
 )
-watch(expanded, () => nextTick(() => trackIndicator()))
-watch(() => sidebar.collapsed, (c) => {
-  closeFlyout()
-  if (!c) {
-    const parent = parentOf(route.path)
-    if (parent) expanded.value = parent.key
+watch(
+  () => sidebar.items,
+  () => {
+    syncExpandedForPath(route.path)
+    nextTick(() => trackIndicator(320))
   }
-  nextTick(() => trackIndicator())
+)
+watch([expanded, expandedSub, () => sidebar.collapsed], () => {
+  closeFlyout()
+  nextTick(() => trackIndicator(380))
 })
-watch(() => sidebar.items, () => nextTick(() => trackIndicator()))
 
-let ro: ResizeObserver | null = null
-const onWinResize = () => { closeFlyout(); trackIndicator(100) }
+let ro: ResizeObserver | undefined
 onMounted(() => {
-  ro = new ResizeObserver(() => trackIndicator(120))
-  if (list.value) ro.observe(list.value)
-  window.addEventListener('resize', onWinResize)
   document.addEventListener('pointerdown', onDocPointer)
   document.addEventListener('keydown', onDocKey)
-  measureIndicator()
+  if (list.value) {
+    ro = new ResizeObserver(() => measureIndicator())
+    ro.observe(list.value)
+  }
+  nextTick(() => measureIndicator())
 })
 onBeforeUnmount(() => {
-  ro?.disconnect()
-  cancelAnimationFrame(rafId)
-  clearFlyoutTimer()
-  window.removeEventListener('resize', onWinResize)
   document.removeEventListener('pointerdown', onDocPointer)
   document.removeEventListener('keydown', onDocKey)
+  clearFlyoutTimer()
+  ro?.disconnect()
+  if (rafId) cancelAnimationFrame(rafId)
 })
 </script>
 
@@ -374,25 +417,19 @@ onBeforeUnmount(() => {
   <aside
     ref="aside"
     class="sb"
-    :class="{ 'is-collapsed': sidebar.collapsed, 'is-resizing': sidebar.resizing, 'is-dragging': !!drag }"
+    :class="{ 'is-collapsed': sidebar.collapsed, 'is-resizing': sidebar.resizing }"
     :style="{ width: sidebar.currentWidth + 'px' }"
+    aria-label="主侧边栏"
   >
-    <div class="sb-brand">
-      <BrandLogo :size="32" />
-      <div class="sb-brand-text sb-fade">
-        <span class="sb-brand-name">{{ site.settings.siteShortName || site.settings.siteName }}</span>
-        <span class="sb-brand-sub">{{ site.settings.companyName }}</span>
+    <div class="sb-head">
+      <BrandLogo :size="34" />
+      <div class="sb-brand sb-fade">
+        <div class="sb-name">{{ site.settings.siteShortName || site.settings.siteName }}</div>
+        <div class="sb-sub">Smart ERP</div>
       </div>
     </div>
 
-    <div class="sb-section sb-fade">
-      <span>导航</span>
-      <button v-if="sidebar.hasCustomOrder" type="button" class="sb-reset" :tabindex="sidebar.collapsed ? -1 : 0" title="重置菜单排序" @click="sidebar.resetOrder()">
-        <RotateCcw :size="12" />重置排序
-      </button>
-    </div>
-
-    <nav ref="scroller" class="sb-nav erp-scroll" role="navigation" aria-label="主导航" @scroll="flyout && closeFlyout()">
+    <nav ref="scroller" class="sb-nav" role="navigation" aria-label="主导航">
       <div ref="list" class="sb-list">
         <div
           class="sb-indicator"
@@ -413,7 +450,7 @@ onBeforeUnmount(() => {
               type="button"
               data-nav-item
               class="sb-item"
-              :class="{ 'is-active': isTopTarget(item), 'is-parent-active': hasActiveChild(item) }"
+              :class="{ 'is-active': isTopTarget(item), 'is-parent-active': hasActiveDescendant(item) }"
               :data-indicator-target="isTopTarget(item) ? 'true' : undefined"
               :aria-current="isActive(item) ? 'page' : undefined"
               :aria-expanded="item.children.length ? (sidebar.collapsed ? flyout?.item.key === item.key : expanded === item.key) : undefined"
@@ -430,32 +467,76 @@ onBeforeUnmount(() => {
               <span class="sb-icon"><MenuIcon :name="item.icon" /></span>
               <span class="sb-label sb-fade">{{ item.title }}</span>
               <GripVertical :size="14" class="sb-grip" aria-hidden="true" />
-              <ChevronRight v-if="item.children.length" :size="15" class="sb-arrow" :class="{ 'is-open': expanded === item.key }" aria-hidden="true" />
+              <ChevronRight
+                v-if="item.children.length"
+                :size="15"
+                class="sb-arrow sb-fade"
+                :class="{ 'is-open': expanded === item.key }"
+              />
             </button>
 
+            <!-- 二级列表（直接页面 或 ERP 子分组） -->
             <div
               v-if="item.children.length"
               :id="`sb-sub-${item.key}`"
-              class="sb-sub"
+              class="sb-sub-wrap"
               :class="{ 'is-open': !sidebar.collapsed && expanded === item.key }"
-              :aria-hidden="sidebar.collapsed || expanded !== item.key"
             >
-              <ul class="sb-sub-inner">
-                <li v-for="(child, ci) in item.children" :key="child.key" class="sb-sub-li" :style="{ '--i': ci }">
+              <ul class="sb-sub-ul">
+                <li v-for="child in item.children" :key="child.key">
                   <button
                     type="button"
                     data-nav-item
-                    class="sb-item sb-child"
-                    :class="{ 'is-active': isActive(child) }"
-                    :data-indicator-target="isChildTarget(item, child) ? 'true' : undefined"
-                    :aria-current="isActive(child) ? 'page' : undefined"
+                    :class="[
+                      'sb-item',
+                      child.children.length ? 'sb-sub-item' : 'sb-child',
+                      { 'is-active': isLevel2Target(item, child), 'is-parent-active': hasActiveDescendant(child) }
+                    ]"
+                    :data-indicator-target="isLevel2Target(item, child) ? 'true' : undefined"
                     :tabindex="!sidebar.collapsed && expanded === item.key ? 0 : -1"
-                    @click="navigate(child)"
+                    :aria-current="isActive(child) ? 'page' : undefined"
+                    :aria-expanded="child.children.length ? expandedSub === child.key : undefined"
+                    @click="onLevel2Click(child)"
                     @keydown="onNavKey(child, $event, false)"
                   >
-                    <span class="sb-child-dot" aria-hidden="true" />
-                    <span class="sb-label">{{ child.title }}</span>
+                    <span class="sb-icon"><MenuIcon :name="child.icon" :size="16" /></span>
+                    <span
+                      class="sb-label"
+                      :style="isLevel2Target(item, child) ? { color: '#fff', fontWeight: '500' } : undefined"
+                    >{{ child.title }}</span>
+                    <ChevronRight
+                      v-if="child.children.length"
+                      :size="14"
+                      class="sb-arrow"
+                      :class="{ 'is-open': expandedSub === child.key }"
+                    />
                   </button>
+
+                  <!-- 三级列表（ERP 子分组下的业务页面） -->
+                  <div
+                    v-if="child.children.length"
+                    class="sb-sub-wrap"
+                    :class="{ 'is-open': !sidebar.collapsed && expanded === item.key && expandedSub === child.key }"
+                  >
+                    <ul class="sb-sub-ul">
+                      <li v-for="leaf in child.children" :key="leaf.key">
+                        <button
+                          type="button"
+                          data-nav-item
+                          class="sb-item sb-leaf"
+                          :class="{ 'is-active': isActive(leaf) }"
+                          :data-indicator-target="isLevel3Target(item, child, leaf) ? 'true' : undefined"
+                          :tabindex="!sidebar.collapsed && expanded === item.key && expandedSub === child.key ? 0 : -1"
+                          :aria-current="isActive(leaf) ? 'page' : undefined"
+                          @click="navigate(leaf)"
+                          @keydown="onNavKey(leaf, $event, false)"
+                        >
+                          <span class="sb-icon"><MenuIcon :name="leaf.icon" :size="15" /></span>
+                          <span class="sb-label">{{ leaf.title }}</span>
+                        </button>
+                      </li>
+                    </ul>
+                  </div>
                 </li>
               </ul>
             </div>
@@ -464,7 +545,16 @@ onBeforeUnmount(() => {
       </div>
     </nav>
 
-    <div class="sb-footer">
+    <div class="sb-foot">
+      <button
+        v-if="sidebar.hasCustomOrder && !sidebar.collapsed"
+        type="button"
+        class="sb-reset"
+        @click="sidebar.resetOrder()"
+      >
+        <RotateCcw :size="14" />
+        <span>恢复默认排序</span>
+      </button>
       <UserMenu :collapsed="sidebar.collapsed" />
       <button type="button" class="sb-collapse" :aria-expanded="!sidebar.collapsed" :aria-label="sidebar.collapsed ? '展开侧边栏' : '收起侧边栏'" @click="sidebar.toggleCollapsed()">
         <PanelLeftOpen v-if="sidebar.collapsed" :size="18" />
@@ -504,19 +594,36 @@ onBeforeUnmount(() => {
           @keydown="onFlyoutKey"
         >
           <div class="sb-flyout-title">{{ flyout.item.title }}</div>
-          <button
-            v-for="child in flyout.item.children"
-            :key="child.key"
-            type="button"
-            role="menuitem"
-            class="sb-flyout-item"
-            :class="{ 'is-active': isActive(child) }"
-            :aria-current="isActive(child) ? 'page' : undefined"
-            @click="navigate(child)"
-          >
-            <MenuIcon :name="child.icon" :size="16" />
-            <span>{{ child.title }}</span>
-          </button>
+          <template v-for="child in flyout.item.children" :key="child.key">
+            <div v-if="child.children.length" class="sb-flyout-section">
+              <div class="sb-flyout-sub">{{ child.title }}</div>
+              <button
+                v-for="leaf in child.children"
+                :key="leaf.key"
+                type="button"
+                role="menuitem"
+                class="sb-flyout-item"
+                :class="{ 'is-active': isActive(leaf) }"
+                :aria-current="isActive(leaf) ? 'page' : undefined"
+                @click="navigate(leaf)"
+              >
+                <MenuIcon :name="leaf.icon" :size="15" />
+                <span>{{ leaf.title }}</span>
+              </button>
+            </div>
+            <button
+              v-else
+              type="button"
+              role="menuitem"
+              class="sb-flyout-item"
+              :class="{ 'is-active': isActive(child) }"
+              :aria-current="isActive(child) ? 'page' : undefined"
+              @click="navigate(child)"
+            >
+              <MenuIcon :name="child.icon" :size="16" />
+              <span>{{ child.title }}</span>
+            </button>
+          </template>
         </div>
       </Transition>
     </Teleport>
@@ -620,4 +727,15 @@ onBeforeUnmount(() => {
 .sb-fly-enter-active, .sb-fly-leave-active { transition: opacity .16s ease, transform .2s var(--erp-ease); }
 .sb-fly-leave-active { pointer-events: none; }
 .sb-fly-enter-from, .sb-fly-leave-to { opacity: 0; transform: translateX(-6px); }
+
+.sb-sub-item { padding-left: 24px; font-size: 13.5px; height: 38px; color: #cbd5e1; }
+.sb-sub-item .sb-icon { width: 20px; }
+.sb-leaf { padding-left: 42px; height: 35px; font-size: 13px; color: #94a3b8; }
+.sb-leaf:hover { color: #f1f5f9; }
+.sb-leaf.is-active { color: #fff; font-weight: 500; }
+.sb-flyout-section { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, .12); }
+.sb-flyout-section:first-of-type { margin-top: 2px; padding-top: 2px; border-top: 0; }
+.sb-flyout-sub { padding: 4px 10px 2px; font-size: 11px; font-weight: 600; color: #64748b; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }
 </style>
+
+

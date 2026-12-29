@@ -11,9 +11,10 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * /uploads/** 加固（MED-03）：上传目录仅存放图片（PNG/JPG/GIF/WEBP/ICO），
- * 非图片扩展名一律 404；响应强制 nosniff、CSP sandbox（禁止脚本执行）、内联展示但禁止作为文档执行。
- * 配合 SecurityConfig：仅 /uploads/site/**（站点 Logo/Favicon）匿名只读，其余 /uploads/**（如商品图）须登录鉴权后由前端带 Bearer Token 拉取 Blob 展示。
+ * /uploads/** 加固（MED-01 / MED-03）：
+ * 仅允许静态访问 /uploads/site/**（站点 Logo/Favicon）与 /uploads/product/**（商品图）下的图片扩展名；
+ * 受控业务附件（PMP/报关等）禁止经静态 /uploads/** 直连，必须通过鉴权下载接口读取。
+ * 响应强制 nosniff、CSP sandbox（禁止脚本执行）。
  */
 public class UploadsGuardFilter extends OncePerRequestFilter {
     private static final Set<String> IMAGE_EXT = Set.of("png", "jpg", "jpeg", "gif", "webp", "ico");
@@ -31,7 +32,8 @@ public class UploadsGuardFilter extends OncePerRequestFilter {
             int slash = path.lastIndexOf('/');
             String ext = dot > slash ? path.substring(dot + 1).toLowerCase(Locale.ROOT) : "";
             String lower = path.toLowerCase(Locale.ROOT);
-            if (!IMAGE_EXT.contains(ext) || lower.contains("%2e") || path.contains("..") || path.contains("\\")) {
+            boolean allowedPrefix = path.startsWith("/uploads/site/") || path.startsWith("/uploads/product/");
+            if (!allowedPrefix || !IMAGE_EXT.contains(ext) || lower.contains("%2e") || path.contains("..") || path.contains("\\")) {
                 resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
                 resp.setContentType("application/json;charset=UTF-8");
                 resp.getWriter().write("{\"code\":40401,\"message\":\"资源不存在\",\"data\":null}");

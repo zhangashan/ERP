@@ -8,7 +8,10 @@ import com.smarterp.service.SettingService.AiConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -21,6 +24,8 @@ import java.util.*;
 @Slf4j
 @Component
 public class LlmClient {
+    /** MED-03：上游单次响应体最大字节数上限（4MB），防止异常超大响应导致 OOM。 */
+    public static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private final ObjectMapper om;
     /** HIGH-01：禁止自动跟随重定向，避免 3xx 跳转到内网地址绕过校验。 */
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10))
@@ -32,6 +37,7 @@ public class LlmClient {
     public record Tool(String name, String description, Map<String, Object> parameters) {}
     public record ToolCall(String id, String name, String arguments) {}
     public record Reply(String content, List<ToolCall> calls) {}
+    public record TestResult(boolean ok, long latencyMs, Integer httpStatus, String model, String message, String replyPreview) {}
 
     /** 协议无关的多轮对话上下文。 */
     public final class Conversation {
@@ -54,7 +60,10 @@ public class LlmClient {
         public Reply next() {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("model", cfg.model());
+            if (cfg.temperature() != null) body.put("temperature", cfg.temperature());
+            if (cfg.topP() != null) body.put("top_p", cfg.topP());
             if (responses) {
+                if (cfg.maxTokens() != null) body.put("max_output_tokens", cfg.maxTokens());
                 body.put("instructions", system);
                 body.put("input", items);
                 if (!tools.isEmpty()) body.put("tools", tools.stream().map(t -> M.of("type", "function", "name", t.name(), "description", t.description(), "parameters", t.parameters())).toList());
@@ -75,6 +84,7 @@ public class LlmClient {
                 if (calls.isEmpty() && !text.isEmpty()) items.add(M.of("role", "assistant", "content", text.toString()));
                 return new Reply(text.toString(), calls);
             }
+            if (cfg.maxTokens() != null) body.put("max_tokens", cfg.maxTokens());
             body.put("messages", items);
             if (!tools.isEmpty()) body.put("tools", tools.stream().map(t -> M.of("type", "function", "function", M.of("name", t.name(), "description", t.description(), "parameters", t.parameters()))).toList());
             JsonNode res = send(cfg.baseUrl() + "/chat/completions", cfg.apiKey(), body, cfg.timeoutMs());
@@ -108,7 +118,8 @@ public class LlmClient {
         if (cfg.apiKey().isEmpty()) throw BizException.of(ErrorCode.AI_UNAVAILABLE, "AI API Key 未配置，请在系统设置中填写");
         if (V.blank(cfg.baseUrl()) || V.blank(cfg.model())) throw BizException.of(ErrorCode.AI_UNAVAILABLE, "AI 接口地址或模型未配置");
         String base = cfg.baseUrl().replaceAll("/+$", "");
-        return new Conversation(new AiConfig(cfg.enabled(), cfg.protocol(), base, cfg.model(), cfg.timeoutMs(), cfg.apiKey(), cfg.source()), system, tools);
+        return new Conversation(new AiConfig(cfg.enabled(), cfg.protocol(), base, cfg.model(), cfg.timeoutMs(), cfg.apiKey(), cfg.source(),
+                cfg.temperature(), cfg.maxTokens(), cfg.topP(), cfg.systemPrompt(), cfg.profileId(), cfg.profileName()), system, tools);
     }
 
     public List<String> models(String baseUrl, String apiKey, int timeoutMs) {
@@ -121,6 +132,99 @@ public class LlmClient {
             if (!id.isEmpty()) out.add(id);
         }
         return out;
+    }
+
+
+    /** 一键测试连接：发送轻量探测请求并返回连通状态、延迟毫秒数与错误信息。 */
+    public TestResult testConnection(String protocol, String baseUrl, String apiKey, String model, int timeoutMs) {
+        if (V.blank(baseUrl)) return new TestResult(false, 0, null, model == null ? "" : model, "请先填写 API Base URL", "");
+        if (V.blank(apiKey)) return new TestResult(false, 0, null, model == null ? "" : model, "请先填写 API Key", "");
+        String base = baseUrl.trim().replaceAll("/+$", "");
+        boolean responses = "responses".equals(protocol);
+        boolean hasModel = !V.blank(model);
+        String url = hasModel ? (responses ? base + "/responses" : base + "/chat/completions") : (base + "/models");
+        try {
+            urlGuard.check(url);
+        } catch (BizException e) {
+            return new TestResult(false, 0, null, model == null ? "" : model, "AI 接口地址未通过安全校验：" + e.getMessage(), "");
+        }
+        int effectiveTimeout = Math.min(Math.max(timeoutMs, 3000), 20000);
+        long start = System.nanoTime();
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofMillis(effectiveTimeout))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Accept", "application/json");
+            if (!hasModel) {
+                b.GET();
+            } else {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("model", model.trim());
+                if (responses) {
+                    body.put("input", "ping");
+                    body.put("max_output_tokens", 16);
+                } else {
+                    body.put("messages", List.of(M.of("role", "user", "content", "ping")));
+                    body.put("max_tokens", 8);
+                    body.put("temperature", 0);
+                }
+                b.header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(om.writeValueAsString(body)));
+            }
+            BoundedResponse resp = sendBounded(b.build(), MAX_RESPONSE_BYTES);
+            long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+            if (resp.statusCode() / 100 != 2) {
+                String detail = extractUpstreamError(resp.body());
+                String hint = resp.statusCode() == 401 || resp.statusCode() == 403
+                        ? "API Key 鉴权失败"
+                        : resp.statusCode() == 404
+                        ? "接口路径或模型不存在"
+                        : "上游接口返回异常";
+                String msg = hint + "（HTTP " + resp.statusCode() + "）" + (detail.isEmpty() ? "" : "：" + detail);
+                return new TestResult(false, latencyMs, resp.statusCode(), model == null ? "" : model, msg, "");
+            }
+            String preview = "";
+            String resolvedModel = model == null ? "" : model.trim();
+            try {
+                JsonNode root = om.readTree(resp.body());
+                if (root.hasNonNull("model") && !root.path("model").asText().isBlank()) {
+                    resolvedModel = root.path("model").asText();
+                }
+                if (hasModel) {
+                    if (responses) {
+                        if (root.hasNonNull("output_text")) preview = root.path("output_text").asText();
+                    } else {
+                        preview = root.path("choices").path(0).path("message").path("content").asText("");
+                    }
+                } else {
+                    JsonNode arr = root.has("data") ? root.path("data") : root.path("models");
+                    preview = "可用模型数：" + arr.size();
+                }
+            } catch (Exception ignored) { /* keep ok */ }
+            return new TestResult(true, latencyMs, resp.statusCode(), resolvedModel, "连接成功", V.cut(preview == null ? "" : preview.trim(), 120));
+        } catch (HttpTimeoutException e) {
+            long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+            return new TestResult(false, latencyMs, null, model == null ? "" : model, "连接超时（>" + effectiveTimeout + " ms）", "");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+            return new TestResult(false, latencyMs, null, model == null ? "" : model, "连接测试被中断", "");
+        } catch (IOException | IllegalArgumentException e) {
+            long latencyMs = Math.max(1L, (System.nanoTime() - start) / 1_000_000L);
+            return new TestResult(false, latencyMs, null, model == null ? "" : model, "无法连接上游服务：" + e.getMessage(), "");
+        }
+    }
+
+    private String extractUpstreamError(String rawBody) {
+        if (rawBody == null || rawBody.isBlank()) return "";
+        try {
+            JsonNode n = om.readTree(rawBody);
+            String msg = n.path("error").path("message").asText("");
+            if (msg.isBlank()) msg = n.path("message").asText("");
+            return V.cut(msg.trim(), 180);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private JsonNode send(String url, String key, Object body, int timeoutMs) {
@@ -137,7 +241,7 @@ public class LlmClient {
                     .header("Accept", "application/json");
             if (body == null) b.GET();
             else b.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(om.writeValueAsString(body)));
-            HttpResponse<String> resp = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            BoundedResponse resp = sendBounded(b.build(), MAX_RESPONSE_BYTES);
             if (resp.statusCode() / 100 != 2) {
                 log.warn("LLM upstream {} status {}", url, resp.statusCode());
                 String hint = resp.statusCode() == 401 || resp.statusCode() == 403 ? "AI API Key 鉴权失败" : "AI 上游网关异常";
@@ -153,5 +257,35 @@ public class LlmClient {
             log.warn("LLM request failed: {}", e.toString());
             throw BizException.of(ErrorCode.AI_UNAVAILABLE, "无法连接 AI 上游服务或响应无效");
         }
+    }
+
+    private record BoundedResponse(int statusCode, String body) {}
+
+    private BoundedResponse sendBounded(HttpRequest request, int maxBytes) throws IOException, InterruptedException {
+        HttpResponse<InputStream> resp = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+        OptionalLong cl = resp.headers().firstValueAsLong("content-length");
+        if (cl.isPresent() && cl.getAsLong() > maxBytes) {
+            try (InputStream is = resp.body()) { /* close */ }
+            throw new IOException("上游响应体超过大小上限（" + (maxBytes / (1024 * 1024)) + "MB）");
+        }
+        try (InputStream is = resp.body()) {
+            String text = readBounded(is, maxBytes);
+            return new BoundedResponse(resp.statusCode(), text);
+        }
+    }
+
+    public static String readBounded(InputStream is, int maxBytes) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int n;
+        while ((n = is.read(buf)) != -1) {
+            total += n;
+            if (total > maxBytes) {
+                throw new IOException("上游响应体超过大小上限（" + (maxBytes / (1024 * 1024)) + "MB）");
+            }
+            baos.write(buf, 0, n);
+        }
+        return baos.toString(StandardCharsets.UTF_8);
     }
 }

@@ -1,0 +1,8 @@
+package com.smarterp.pmp.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.smarterp.pmp.entity.PmpSprintTask;
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface PmpSprintTaskMapper extends BaseMapper<PmpSprintTask> {}

@@ -23,7 +23,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(permInterceptor).addPathPatterns("/api/v1/**");
-        registry.addInterceptor(aiEnabledInterceptor).addPathPatterns("/api/v1/ai/**");
+        registry.addInterceptor(aiEnabledInterceptor).addPathPatterns("/api/v1/ai/**").excludePathPatterns("/api/v1/ai/profiles/**");
     }
 
     @Override
@@ -33,3 +33,4 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addResourceHandler("/uploads/**").addResourceLocations(loc);
     }
 }
+

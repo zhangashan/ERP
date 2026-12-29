@@ -19,6 +19,7 @@ public class SystemController {
     private final RoleService roles;
     private final MenuService menus;
     private final SettingService settings;
+    private final AiProfileService aiProfiles;
     private final LlmClient llm;
 
     @GetMapping("/users")
@@ -111,7 +112,15 @@ public class SystemController {
         return ApiResponse.ok(llm.models(t.baseUrl(), t.apiKey(), c.timeoutMs()));
     }
 
+    @PostMapping("/settings/ai/test")
+    @RequirePerm("system:setting:edit")
+    public ApiResponse<Map<String, Object>> testAi(@RequestBody(required = false) @Valid AiProfileTestReq r) {
+        AiProfileTestReq req = r != null ? r : new AiProfileTestReq(null, null, null, null, null, null, null);
+        return ApiResponse.ok(aiProfiles.testAdHoc(req));
+    }
+
     @PutMapping("/settings/params")
     @RequirePerm("system:setting:edit")
     public ApiResponse<Map<String, Object>> params(@RequestBody @Valid ParamsReq r) { return ApiResponse.ok(settings.saveParams(r)); }
 }
+

@@ -126,7 +126,10 @@ router.beforeEach(async (to) => {
   }
 
   if (to.path === '/') return { path: homePath(), replace: true }
-  if (to.meta.permission && !auth.hasPermission(to.meta.permission)) return { path: '/403', replace: true }
+  if (to.meta.permission && !auth.hasPermission(to.meta.permission)) {
+    const allowAiSettingsFallback = to.path === '/ai/settings' && auth.hasPermission('system:setting:view')
+    if (!allowAiSettingsFallback) return { path: '/403', replace: true }
+  }
   if (to.meta.requiresAi && !auth.aiEnabled) return { path: homePath(), replace: true }
   return true
 })
@@ -136,3 +139,4 @@ router.afterEach((to) => {
 })
 
 export default router
+

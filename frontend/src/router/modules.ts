@@ -44,11 +44,26 @@ export const PAGE_MODULES: PageModule[] = [
   { path: '/finance/payables', name: 'FinancePayables', title: '应付账款', permission: PERMISSIONS.FINANCE_AP_LIST, component: 'views/finance/PayablesManagement.vue', icon: 'CreditCard' },
   { path: '/reports', name: 'Reports', title: '经营与毛利报表', permission: PERMISSIONS.REPORT_VIEW, component: 'views/ReportsManagement.vue', icon: 'TrendCharts' },
 
+  // AI Settings (1) - 对齐 V9__ai_profiles_and_nav_groups.sql
+  { path: '/ai/settings', name: 'AiSettings', title: 'AI API 配置', permission: PERMISSIONS.AI_SETTING_VIEW, component: 'views/ai/AiSettings.vue', icon: 'KeyRound' },
+
   // PMP (5) - 对齐 V6__pmp_seed.sql
   { path: '/pmp/projects', name: 'PmpProjects', title: '项目组合与立项', permission: PERMISSIONS.PMP_PROJECT_LIST, component: 'views/pmp/ProjectPortfolio.vue', icon: 'FolderOpened' },
   { path: '/pmp/tasks', name: 'PmpTasks', title: '任务与进度', permission: PERMISSIONS.PMP_TASK_LIST, component: 'views/pmp/TaskWorkspace.vue', icon: 'Calendar' },
   { path: '/pmp/evm', name: 'PmpEvm', title: '挣值与成本监控', permission: PERMISSIONS.PMP_EVM_VIEW, component: 'views/pmp/EvmDashboard.vue', icon: 'DataLine' },
   { path: '/pmp/raid', name: 'PmpRaid', title: '风险问题与变更', permission: PERMISSIONS.PMP_RISK_MANAGE, component: 'views/pmp/RaidWorkspace.vue', icon: 'Warning' },
+  // V10 (2) - 物流与报关，对齐 V10__logistics_and_customs.sql
+  { path: '/logistics/shipments', name: 'LogisticsShipments', title: '发货与运单', permission: PERMISSIONS.LOGISTICS_SHIPMENT_VIEW, component: 'views/logistics/ShipmentManagement.vue', icon: 'Ship' },
+  { path: '/logistics/customs', name: 'LogisticsCustoms', title: '报关与清关', permission: PERMISSIONS.LOGISTICS_CUSTOMS_VIEW, component: 'views/logistics/CustomsManagement.vue', icon: 'DocumentChecked' },
+
+  // V11 (6) - ERP 与 PMP 功能增强，对齐 V11__erp_pmp_enhancements.sql
+  { path: '/sales-quotes', name: 'SalesQuotes', title: '销售报价单', permission: PERMISSIONS.ENHANCEMENT_QUOTE_LIST, component: 'views/enhancement/SalesQuoteManagement.vue', icon: 'Document' },
+  { path: '/purchase-requests', name: 'PurchaseRequests', title: '采购申请与补货', permission: PERMISSIONS.ENHANCEMENT_PR_LIST, component: 'views/enhancement/PurchaseRequestManagement.vue', icon: 'ShoppingBag' },
+  { path: '/approvals', name: 'Approvals', title: '单据审批中心', permission: PERMISSIONS.ENHANCEMENT_APPROVAL_LIST, component: 'views/enhancement/ApprovalCenter.vue', icon: 'Stamp' },
+  { path: '/finance/invoices-aging', name: 'FinanceInvoicesAging', title: '发票与账龄分析', permission: PERMISSIONS.ENHANCEMENT_INVOICE_LIST, component: 'views/enhancement/InvoiceAgingManagement.vue', icon: 'Tickets' },
+  { path: '/pmp/templates', name: 'PmpTemplates', title: '项目模板库', permission: PERMISSIONS.PMP_TEMPLATE_LIST, component: 'views/pmp/PmpTemplateManagement.vue', icon: 'Collection' },
+  { path: '/pmp/resource-sprint', name: 'PmpResourceSprint', title: '资源负载与迭代', permission: PERMISSIONS.PMP_SPRINT_LIST, component: 'views/pmp/PmpResourceSprint.vue', icon: 'DataBoard' },
+
   { path: '/pmp/lessons', name: 'PmpLessons', title: '项目复盘与经验库', permission: PERMISSIONS.PMP_LESSON_LIST, component: 'views/pmp/LessonsLearned.vue', icon: 'Reading' }
 ]
 
@@ -71,3 +86,4 @@ export function resolveView(component?: string | null): Loader {
   if (alias && viewFiles[`../${alias}`]) return viewFiles[`../${alias}`]
   return () => import('@/views/placeholder/ModulePlaceholder.vue')
 }
+

@@ -1,6 +1,19 @@
-import { del, get, patch, post } from '@/utils/request'
+import { del, get, patch, post, put } from '@/utils/request'
 import type { PageResult } from '@/types/api'
-import type { AiActionCard, AiChatResult, AiConfirmAllResult, AiMessage, AiPayload, AiSession } from '@/types/ai'
+import type {
+  AiActionCard,
+  AiApiProfile,
+  AiChatResult,
+  AiConfirmAllResult,
+  AiMessage,
+  AiPayload,
+  AiProfilePayload,
+  AiProfilesBundle,
+  AiProfileTestPayload,
+  AiProfileTestResult,
+  AiProviderPreset,
+  AiSession
+} from '@/types/ai'
 
 function asList<T>(data: T[] | PageResult<T> | null | undefined): T[] {
   if (!data) return []
@@ -33,3 +46,25 @@ export const confirmAllAiCards = (messageId: number, cardOverrides?: Record<stri
   post<AiConfirmAllResult>(`/ai/messages/${messageId}/confirm-all`, cardOverrides ? { cardOverrides } : {}, { timeout: 120000 })
 
 export const cancelAiCard = (cardId: number) => post<Partial<AiActionCard> | null>(`/ai/cards/${cardId}/cancel`)
+
+/* ---------- AI API 多配置方案管理 (/api/v1/ai/profiles) ---------- */
+
+export const fetchAiProfiles = () => get<AiProfilesBundle>('/ai/profiles')
+export const fetchAiPresets = () => get<AiProviderPreset[]>('/ai/profiles/presets')
+export const createAiProfile = (data: AiProfilePayload) => post<AiApiProfile>('/ai/profiles', data)
+export const updateAiProfile = (id: number, data: AiProfilePayload) => put<AiApiProfile>(`/ai/profiles/${id}`, data)
+export const deleteAiProfile = (id: number) => del<null>(`/ai/profiles/${id}`)
+export const activateAiProfile = (id: number) => post<AiApiProfile>(`/ai/profiles/${id}/activate`, {})
+export const setAiAssistantEnabled = (aiEnabled: boolean) => put<{ aiEnabled: boolean }>('/ai/profiles/enabled', { aiEnabled })
+
+export const testAiProfileById = (id: number) =>
+  post<AiProfileTestResult>(`/ai/profiles/${id}/test`, {}, { timeout: 30000 })
+
+export const testAiProfileConnection = (data: AiProfileTestPayload) =>
+  post<AiProfileTestResult>('/ai/profiles/test', data, { timeout: 30000 })
+
+export async function fetchAiProfileModels(data: { profileId?: number | null; baseUrl?: string; apiKey?: string; timeoutMs?: number }): Promise<string[]> {
+  const res = await post<{ models?: string[] } | string[]>('/ai/profiles/models', data, { timeout: 30000 })
+  if (Array.isArray(res)) return res
+  return Array.isArray(res?.models) ? res.models : []
+}

@@ -118,3 +118,89 @@ export interface AiConfirmAllResult {
   skipped: number
   cards: AiActionCard[]
 }
+
+export type AiProviderKey =
+  | 'openai'
+  | 'deepseek'
+  | 'dashscope'
+  | 'zhipu'
+  | 'siliconflow'
+  | 'moonshot'
+  | 'openai_compatible'
+
+export type AiProtocolType = 'chat_completions' | 'responses'
+
+export interface AiProviderPreset {
+  id: AiProviderKey | string
+  label: string
+  protocol: AiProtocolType
+  baseUrl: string
+  defaultModel: string
+  models: string[]
+  description: string
+}
+
+export interface AiApiProfile {
+  id: number
+  name: string
+  provider: string
+  protocol: AiProtocolType
+  baseUrl: string
+  apiKeyMasked: string
+  apiKeyConfigured: boolean
+  model: string
+  temperature: number | null
+  maxTokens: number | null
+  topP: number | null
+  timeoutMs: number
+  systemPrompt: string
+  isActive: boolean
+  isEnabled: boolean
+  remark: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AiProfilesBundle {
+  aiEnabled: boolean
+  activeProfileId: number | null
+  profiles: AiApiProfile[]
+  presets: AiProviderPreset[]
+}
+
+export interface AiProfilePayload {
+  name: string
+  provider: string
+  protocol: AiProtocolType
+  baseUrl: string
+  apiKey?: string
+  clearApiKey?: boolean
+  model: string
+  temperature?: number | null
+  maxTokens?: number | null
+  topP?: number | null
+  timeoutMs?: number
+  systemPrompt?: string
+  isActive?: boolean
+  isEnabled?: boolean
+  remark?: string
+}
+
+export interface AiProfileTestPayload {
+  profileId?: number | null
+  provider?: string
+  protocol?: AiProtocolType
+  baseUrl?: string
+  apiKey?: string
+  model?: string
+  timeoutMs?: number
+}
+
+export interface AiProfileTestResult {
+  ok: boolean
+  latencyMs: number
+  httpStatus: number | null
+  model: string
+  message: string
+  replyPreview: string
+}

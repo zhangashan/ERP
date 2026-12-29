@@ -134,4 +134,40 @@ public final class Dtos {
     public record FinancePaymentReq(@NotNull(message = "核销金额不能为空") @DecimalMin(value = "0", inclusive = false, message = "核销金额必须大于 0") BigDecimal amount,
                                     String paymentMethod, String paidAt, @Size(max = 500, message = "备注长度不能超过 500") String remark) {}
 
+
+    // AI API Profiles (V9)
+    public record AiProfileReq(
+            @NotBlank(message = "配置名称不能为空") @Size(max = 80, message = "配置名称长度不能超过 80") String name,
+            @Size(max = 32, message = "服务商标识长度不能超过 32") String provider,
+            String protocol,
+            @NotBlank(message = "API Base URL 不能为空") @Size(max = 512, message = "Base URL 长度不能超过 512") String baseUrl,
+            @Size(max = 1024, message = "API Key 长度不能超过 1024") String apiKey,
+            Boolean clearApiKey,
+            @NotBlank(message = "模型名称不能为空") @Size(max = 128, message = "模型名称长度不能超过 128") String model,
+            BigDecimal temperature,
+            Integer maxTokens,
+            BigDecimal topP,
+            Integer timeoutMs,
+            @Size(max = 4000, message = "系统提示词长度不能超过 4000") String systemPrompt,
+            Boolean isActive,
+            Boolean isEnabled,
+            @Size(max = 255, message = "备注长度不能超过 255") String remark
+    ) {}
+    public record AiProfileTestReq(
+            Integer profileId,
+            @Size(max = 32) String provider,
+            String protocol,
+            @Size(max = 512, message = "Base URL 长度不能超过 512") String baseUrl,
+            @Size(max = 1024, message = "API Key 长度不能超过 1024") String apiKey,
+            @Size(max = 128, message = "模型名称长度不能超过 128") String model,
+            Integer timeoutMs
+    ) {}
+    public record AiProfileModelsReq(
+            Integer profileId,
+            @Size(max = 512, message = "Base URL 长度不能超过 512") String baseUrl,
+            @Size(max = 1024, message = "API Key 长度不能超过 1024") String apiKey,
+            Integer timeoutMs
+    ) {}
+    public record AiEnabledReq(@NotNull(message = "aiEnabled 不能为空") Boolean aiEnabled) {}
+
 }

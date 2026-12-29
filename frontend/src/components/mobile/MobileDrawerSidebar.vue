@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ChevronRight, X } from 'lucide-vue-next'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useSiteStore } from '@/stores/site'
-import type { NavItem } from '@/router/menu'
+import { containsPath, type NavItem } from '@/router/menu'
 import MenuIcon from '@/components/layout/MenuIcon.vue'
 import BrandLogo from '@/components/layout/BrandLogo.vue'
 import UserMenu from '@/components/layout/UserMenu.vue'
@@ -26,10 +26,12 @@ const open = computed({
 })
 const navItems = computed(() => props.items ?? sidebar.items)
 const expanded = ref<string | null>(null)
+const expandedSub = ref<string | null>(null)
 const panel = ref<HTMLElement>()
 let lastFocus: HTMLElement | null = null
 
 const isActive = (i: NavItem) => !!i.path && route.path === i.path
+const hasActiveDescendant = (i: NavItem) => i.children.some((c) => containsPath(c, route.path))
 
 function close() { open.value = false }
 function go(item: NavItem) {
@@ -39,8 +41,18 @@ function go(item: NavItem) {
   close()
 }
 function onTop(item: NavItem) {
-  if (item.children.length) expanded.value = expanded.value === item.key ? null : item.key
-  else go(item)
+  if (item.children.length) {
+    const opening = expanded.value !== item.key
+    expanded.value = opening ? item.key : null
+    if (opening) {
+      const activeSub = item.children.find((c) => c.children.length > 0 && containsPath(c, route.path))
+      expandedSub.value = activeSub ? activeSub.key : null
+    }
+  } else go(item)
+}
+function onLevel2(child: NavItem) {
+  if (child.children.length) expandedSub.value = expandedSub.value === child.key ? null : child.key
+  else go(child)
 }
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') close()
@@ -50,7 +62,10 @@ watch(() => route.fullPath, () => { if (open.value) close() })
 watch(open, async (v) => {
   if (v) {
     lastFocus = document.activeElement as HTMLElement | null
-    expanded.value = navItems.value.find((i) => i.children.some(isActive))?.key ?? null
+    const activeGroup = navItems.value.find((i) => containsPath(i, route.path))
+    expanded.value = activeGroup?.key ?? navItems.value[0]?.key ?? null
+    const activeSub = activeGroup?.children.find((c) => c.children.length > 0 && containsPath(c, route.path))
+    expandedSub.value = activeSub?.key ?? null
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     await nextTick()
@@ -84,7 +99,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="mds-item"
-                    :class="{ 'is-active': isActive(item), 'is-parent': item.children.some(isActive) }"
+                    :class="{ 'is-active': isActive(item), 'is-parent': hasActiveDescendant(item) }"
                     :aria-current="isActive(item) ? 'page' : undefined"
                     :aria-expanded="item.children.length ? expanded === item.key : undefined"
                     @click="onTop(item)"
@@ -94,27 +109,44 @@ onBeforeUnmount(() => {
                     <ChevronRight v-if="item.children.length" :size="16" class="mds-arrow" :class="{ open: expanded === item.key }" />
                   </button>
                   <div v-if="item.children.length" class="mds-sub" :class="{ open: expanded === item.key }">
-                    <ul class="mds-ul mds-sub-inner">
-                      <li v-for="child in item.children" :key="child.key">
+                    <div class="mds-sub-inner">
+                      <template v-for="child in item.children" :key="child.key">
                         <button
                           type="button"
                           class="mds-item mds-child"
-                          :class="{ 'is-active': isActive(child) }"
+                          :class="{ 'is-active': isActive(child), 'is-parent': hasActiveDescendant(child) }"
                           :aria-current="isActive(child) ? 'page' : undefined"
-                          :tabindex="expanded === item.key ? 0 : -1"
-                          @click="go(child)"
+                          :aria-expanded="child.children.length ? expandedSub === child.key : undefined"
+                          @click="onLevel2(child)"
                         >
                           <MenuIcon :name="child.icon" :size="16" />
                           <span class="mds-label">{{ child.title }}</span>
+                          <ChevronRight v-if="child.children.length" :size="15" class="mds-arrow" :class="{ open: expandedSub === child.key }" />
                         </button>
-                      </li>
-                    </ul>
+                        <div v-if="child.children.length" class="mds-sub" :class="{ open: expandedSub === child.key }">
+                          <div class="mds-sub-inner">
+                            <button
+                              v-for="leaf in child.children"
+                              :key="leaf.key"
+                              type="button"
+                              class="mds-item mds-leaf"
+                              :class="{ 'is-active': isActive(leaf) }"
+                              :aria-current="isActive(leaf) ? 'page' : undefined"
+                              @click="go(leaf)"
+                            >
+                              <MenuIcon :name="leaf.icon" :size="15" />
+                              <span class="mds-label">{{ leaf.title }}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </template>
+                    </div>
                   </div>
                 </li>
               </ul>
             </slot>
           </nav>
-          <footer class="mds-foot"><slot name="footer"><UserMenu /></slot></footer>
+          <footer class="mds-foot"><UserMenu :collapsed="false" /></footer>
         </aside>
       </div>
     </Transition>
@@ -122,7 +154,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.mds-mask { position: fixed; inset: 0; z-index: 1200; background: rgba(2, 6, 23, .55); }
+.mds-mask { position: fixed; inset: 0; z-index: 1500; background: rgba(2, 6, 23, .55); backdrop-filter: blur(4px); }
 .mds { width: min(84vw, 300px); height: 100dvh; display: flex; flex-direction: column; background: linear-gradient(180deg, #0f172a, #111827); color: #cbd5e1; outline: none; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-shadow: 12px 0 40px rgba(0, 0, 0, .4); }
 .mds-head { display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 16px; }
 .mds-brand { flex: 1; font-weight: 700; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -138,7 +170,8 @@ onBeforeUnmount(() => {
 .mds-sub { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s var(--erp-ease); }
 .mds-sub.open { grid-template-rows: 1fr; }
 .mds-sub-inner { min-height: 0; overflow: hidden; }
-.mds-child { padding-left: 28px; font-size: 14px; }
+.mds-child { padding-left: 26px; font-size: 14px; min-height: 40px; }
+.mds-leaf { padding-left: 44px; font-size: 13.5px; min-height: 38px; color: #94a3b8; }
 .mds-foot { padding: 8px 10px; border-top: 1px solid rgba(148, 163, 184, .12); }
 .mds-enter-active, .mds-leave-active { transition: opacity .25s; }
 .mds-enter-active .mds, .mds-leave-active .mds { transition: transform .3s var(--erp-ease); }

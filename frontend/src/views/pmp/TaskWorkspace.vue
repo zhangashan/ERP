@@ -9,6 +9,7 @@ import {
   GitBranch,
   Kanban,
   ListTree,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
@@ -39,6 +40,7 @@ import {
   type FilterChip
 } from '@/components/mobile'
 import TaskGanttChart from '@/components/pmp/TaskGanttChart.vue'
+import PmpTaskDetailDrawer from './PmpTaskDetailDrawer.vue'
 import { ApiError } from '@/utils/request'
 import {
   DEP_TYPE_MAP,
@@ -351,6 +353,13 @@ function openCreateTask(parent?: PmpTask) {
     sortOrder: childIndex
   })
   taskFormVisible.value = true
+}
+
+const detailDrawerVisible = ref(false)
+const detailTask = ref<PmpTask | null>(null)
+function openTaskDetail(t: PmpTask) {
+  detailTask.value = t
+  detailDrawerVisible.value = true
 }
 
 function openEditTask(t: PmpTask) {
@@ -754,6 +763,7 @@ onMounted(async () => {
                 <el-button v-permission="'pmp:task:add'" link type="primary" size="small" @click="openCreateTask(row)">
                   +子项
                 </el-button>
+                <el-button link type="info" size="small" :icon="MessageSquare" @click="openTaskDetail(row)">协作</el-button>
                 <el-button v-permission="'pmp:task:log-time'" link type="success" size="small" :icon="Clock" @click="openLogTime(row)">
                   工时
                 </el-button>
@@ -799,6 +809,7 @@ onMounted(async () => {
           </div>
           <el-progress :percentage="Math.min(100, Math.round(toNum(row.progressPct)))" :stroke-width="6" />
           <div class="flex flex-wrap justify-end gap-1.5 border-t border-slate-100 pt-2">
+            <el-button size="small" plain @click="openTaskDetail(row)">协作详情</el-button>
             <el-button v-permission="'pmp:task:log-time'" size="small" type="success" plain @click="openLogTime(row)">
               填报工时
             </el-button>
@@ -872,6 +883,7 @@ onMounted(async () => {
               >
                 <el-option v-for="(meta, k) in TASK_STATUS_MAP" :key="k" :label="meta.label" :value="k" />
               </el-select>
+              <el-button link type="info" size="small" :icon="MessageSquare" @click="openTaskDetail(task)">协作</el-button>
               <el-button v-permission="'pmp:task:log-time'" link type="success" size="small" :icon="Clock" @click="openLogTime(task)">
                 {{ toNum(task.actualHours) }}h
               </el-button>
@@ -1094,5 +1106,8 @@ onMounted(async () => {
     </ResponsiveDialog>
 
     <MobileBottomActionBar :actions="mobileActions" :show-on-desktop="false" />
+  
+    <!-- 任务协作详情抽屉（评论/子任务Checklist/附件） -->
+    <PmpTaskDetailDrawer v-model="detailDrawerVisible" :task="detailTask" />
   </div>
 </template>

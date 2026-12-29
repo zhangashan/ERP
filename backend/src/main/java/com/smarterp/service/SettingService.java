@@ -29,7 +29,12 @@ public class SettingService {
         this.urlGuard = urlGuard;
     }
 
-    public record AiConfig(boolean enabled, String protocol, String baseUrl, String model, int timeoutMs, String apiKey, String source) {}
+    public record AiConfig(boolean enabled, String protocol, String baseUrl, String model, int timeoutMs, String apiKey, String source,
+                           Double temperature, Integer maxTokens, Double topP, String systemPrompt, Integer profileId, String profileName) {
+        public AiConfig(boolean enabled, String protocol, String baseUrl, String model, int timeoutMs, String apiKey, String source) {
+            this(enabled, protocol, baseUrl, model, timeoutMs, apiKey, source, null, null, null, "", null, "");
+        }
+    }
 
     private Map<String, String> all() {
         Map<String, String> m = new HashMap<>();
@@ -77,7 +82,62 @@ public class SettingService {
 
     public AiConfig aiConfig() { return aiConfig(all()); }
 
+    public void setAiEnabled(boolean enabled) {
+        set("ai", "ai_enabled", String.valueOf(enabled), false);
+    }
+
+    public void syncLegacyAiSettings(String protocol, String baseUrl, String model, int timeoutMs, String encryptedApiKey) {
+        set("ai", "ai_protocol", protocol == null ? "chat_completions" : protocol, false);
+        set("ai", "ai_base_url", baseUrl == null ? "" : baseUrl, false);
+        set("ai", "ai_model", model == null ? "" : model, false);
+        set("ai", "ai_timeout_ms", String.valueOf(timeoutMs), false);
+        set("ai", "ai_api_key", encryptedApiKey == null ? "" : encryptedApiKey, true);
+    }
+
+    private static Double toDoubleOrNull(Object v) {
+        if (v == null) return null;
+        if (v instanceof Number n) return n.doubleValue();
+        try { return Double.parseDouble(v.toString().trim()); } catch (NumberFormatException e) { return null; }
+    }
+
+    private static Integer toIntOrNull(Object v) {
+        if (v == null) return null;
+        if (v instanceof Number n) return n.intValue();
+        try { return Integer.parseInt(v.toString().trim()); } catch (NumberFormatException e) { return null; }
+    }
+
     private AiConfig aiConfig(Map<String, String> s) {
+        boolean enabled = "true".equalsIgnoreCase(s.getOrDefault("ai_enabled", "false"));
+        // 优先读取 ai_api_profiles 中当前激活且启用的配置方案；单元测试或未迁移时平滑回退到 system_settings
+        try {
+            Map<String, Object> active = db.one(
+                    "SELECT id, name, protocol, base_url, api_key_encrypted, model, temperature, max_tokens, top_p, timeout_ms, system_prompt "
+                            + "FROM ai_api_profiles WHERE is_active = 1 AND is_enabled = 1 ORDER BY id DESC LIMIT 1");
+            if (active != null && !active.isEmpty()) {
+                String key = "";
+                String source = "none";
+                String enc = active.get("apiKeyEncrypted") == null ? "" : Db.s(active.get("apiKeyEncrypted"));
+                if (!enc.isBlank()) {
+                    try { key = crypto.decrypt(enc); source = "database"; }
+                    catch (IllegalStateException e) { log.warn("AI Profile API Key 解密失败: {}", e.getMessage()); }
+                }
+                if (key.isEmpty() && !fallbackKey.isEmpty()) { key = fallbackKey; source = "env"; }
+                Integer timeoutVal = toIntOrNull(active.get("timeoutMs"));
+                int timeout = (timeoutVal != null && timeoutVal >= 1000 && timeoutVal <= 600_000) ? timeoutVal : 30000;
+                String proto = active.get("protocol") == null ? "chat_completions" : Db.s(active.get("protocol"));
+                String base = active.get("baseUrl") == null ? "" : Db.s(active.get("baseUrl"));
+                String model = active.get("model") == null ? "" : Db.s(active.get("model"));
+                String prompt = active.get("systemPrompt") == null ? "" : Db.s(active.get("systemPrompt"));
+                Integer pid = toIntOrNull(active.get("id"));
+                String pname = active.get("name") == null ? "" : Db.s(active.get("name"));
+                return new AiConfig(enabled, proto, base, model, timeout, key, source,
+                        toDoubleOrNull(active.get("temperature")), toIntOrNull(active.get("maxTokens")),
+                        toDoubleOrNull(active.get("topP")), prompt, pid, pname);
+            }
+        } catch (RuntimeException e) {
+            log.debug("读取 ai_api_profiles 激活配置跳过，回退 system_settings: {}", e.getMessage());
+        }
+
         String key = "";
         String source = "none";
         String enc = s.getOrDefault("ai_api_key", "");
@@ -88,7 +148,7 @@ public class SettingService {
         if (key.isEmpty() && !fallbackKey.isEmpty()) { key = fallbackKey; source = "env"; }
         int timeout;
         try { timeout = Integer.parseInt(s.getOrDefault("ai_timeout_ms", "30000")); } catch (NumberFormatException e) { timeout = 30000; }
-        return new AiConfig("true".equalsIgnoreCase(s.getOrDefault("ai_enabled", "false")),
+        return new AiConfig(enabled,
                 s.getOrDefault("ai_protocol", "chat_completions"), s.getOrDefault("ai_base_url", ""),
                 s.getOrDefault("ai_model", ""), timeout, key, source);
     }
@@ -193,8 +253,28 @@ public class SettingService {
         set("ai", "ai_base_url", base, false);
         set("ai", "ai_model", model, false);
         set("ai", "ai_timeout_ms", String.valueOf(timeout), false);
-        if (Boolean.TRUE.equals(r.clearApiKey())) set("ai", "ai_api_key", "", true);
-        else if (!V.blank(r.apiKey())) set("ai", "ai_api_key", crypto.encrypt(V.req(r.apiKey(), "API Key", 1024)), true);
+        String encryptedKey = null;
+        if (Boolean.TRUE.equals(r.clearApiKey())) {
+            encryptedKey = "";
+            set("ai", "ai_api_key", "", true);
+        } else if (!V.blank(r.apiKey())) {
+            encryptedKey = crypto.encrypt(V.req(r.apiKey(), "API Key", 1024));
+            set("ai", "ai_api_key", encryptedKey, true);
+        }
+        try {
+            Map<String, Object> active = db.one("SELECT id FROM ai_api_profiles WHERE is_active = 1 ORDER BY id DESC LIMIT 1");
+            if (active != null && active.get("id") != null) {
+                if (encryptedKey != null) {
+                    db.update("UPDATE ai_api_profiles SET protocol = ?, base_url = ?, model = ?, timeout_ms = ?, api_key_encrypted = ?, updated_by = ? WHERE id = ?",
+                            protocol, base, model, timeout, encryptedKey, CurrentUser.id(), active.get("id"));
+                } else {
+                    db.update("UPDATE ai_api_profiles SET protocol = ?, base_url = ?, model = ?, timeout_ms = ?, updated_by = ? WHERE id = ?",
+                            protocol, base, model, timeout, CurrentUser.id(), active.get("id"));
+                }
+            }
+        } catch (RuntimeException e) {
+            log.debug("同步旧版 AI 设置至 ai_api_profiles 跳过: {}", e.getMessage());
+        }
         return aiView(aiConfig());
     }
 
@@ -207,3 +287,4 @@ public class SettingService {
         return M.of("inventoryWarningThreshold", v.intValue());
     }
 }
+

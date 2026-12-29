@@ -104,9 +104,9 @@ public class AiService {
 
     private record Proposal(String type, Map<String, Object> payload) {}
 
-    private String systemPrompt() {
+    private String systemPrompt(SettingService.AiConfig cfg) {
         var u = CurrentUser.get();
-        return """
+        String base = """
                 你是 Smart ERP 智能进销存系统的 AI 助手。今天是 %s，当前用户：%s（%s）。
                 规则：
                 1. 使用简体中文和 Markdown 回答，查询结果优先用表格展示。
@@ -116,6 +116,8 @@ public class AiService {
                 4. 批量新增商品时在 propose_products 的 products 数组中逐个列出。
                 5. 生成卡片后，简要告知用户已生成待确认卡片并请其核对。
                 """.formatted(LocalDate.now(), u.displayName(), u.roleName());
+        String custom = cfg == null || cfg.systemPrompt() == null ? "" : cfg.systemPrompt().trim();
+        return custom.isEmpty() ? base : base + "\n\n附加系统提示词：\n" + custom;
     }
 
     public Map<String, Object> chat(Integer sessionId, String content) {
@@ -125,7 +127,7 @@ public class AiService {
         if (!busy.add(sessionId)) throw BizException.state("该会话正在处理上一条消息，请稍候");
         try {
             SettingService.AiConfig cfg = settings.aiConfig();
-            LlmClient.Conversation conv = llm.conversation(cfg, systemPrompt(), tools.definitions());
+            LlmClient.Conversation conv = llm.conversation(cfg, systemPrompt(cfg), tools.definitions());
             List<AiMessage> history = new ArrayList<>(messageMapper.selectList(new QueryWrapper<AiMessage>().eq("session_id", sessionId)
                     .in("role", "USER", "ASSISTANT").orderByDesc("id").last("LIMIT 20")));
             Collections.reverse(history);
@@ -202,3 +204,4 @@ public class AiService {
         return m;
     }
 }
+
